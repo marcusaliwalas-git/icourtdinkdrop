@@ -9,6 +9,10 @@ import type { PromoType, DiscountLine } from "../engine";
 // Optional time window: when both ends are set, only court-slots that fall entirely inside the window
 // (venue-local time) qualify — they alone count toward the court threshold and receive the discount.
 // Leave the window blank for an any-time deal (the original behaviour).
+//
+// Optional days-of-week gate: when any days are picked, only court-slots whose venue-local start falls
+// on one of those weekdays qualify (they alone count toward the threshold and receive the discount).
+// Leave it blank for an every-day deal (the original behaviour).
 
 const hhmm = z.string().regex(/^\d{2}:\d{2}$/);
 // Blank optional time fields arrive as "" from the admin form — treat as "not set".
@@ -24,6 +28,9 @@ const configSchema = z
     // Optional window ("HH:MM" local); both or neither.
     windowStart: optionalTime,
     windowEnd: optionalTime,
+    // Optional day-of-week gate: venue-local weekday indices (0=Sun … 6=Sat). Absent or empty = every
+    // day (the prior behaviour), so older promos with no `days` key keep working unchanged.
+    days: z.array(z.number().int().min(0).max(6)).optional(),
   })
   .refine((c) => !!c.windowStart === !!c.windowEnd, {
     message: "Set both window start and end, or leave both blank.",
@@ -63,7 +70,18 @@ export const volumeDiscount: PromoType<VolumeDiscountConfig> = {
       return offset + seg.durationMinutes <= windowLen;
     };
 
-    const eligible = ctx.segments.map((seg, i) => ({ seg, i })).filter(({ seg }) => inWindow(seg));
+    // A slot qualifies on day only if its venue-local start weekday is one of the picked days.
+    // No days picked → every day qualifies (unchanged behaviour).
+    const allowedDays = cfg.days?.length ? new Set(cfg.days) : null;
+    const onAllowedDay = (seg: (typeof ctx.segments)[number]): boolean => {
+      if (!allowedDays) return true;
+      const local = toZonedTime(new Date(seg.startsAtIso), ctx.timezone);
+      return allowedDays.has(local.getDay());
+    };
+
+    const eligible = ctx.segments
+      .map((seg, i) => ({ seg, i }))
+      .filter(({ seg }) => inWindow(seg) && onAllowedDay(seg));
 
     // Only the in-window courts count toward the threshold (so the window genuinely gates the deal).
     const distinctCourts = new Set(eligible.map(({ seg }) => seg.courtId)).size;
@@ -103,6 +121,12 @@ export const volumeDiscount: PromoType<VolumeDiscountConfig> = {
       label: "Window end (optional)",
       kind: "time",
       help: "e.g. 18:00–21:00. An earlier end means overnight — e.g. 05:00–02:00.",
+    },
+    {
+      name: "days",
+      label: "Days of week (optional)",
+      kind: "weekdays",
+      help: "Tick the days this deal runs. Leave all blank for every day.",
     },
   ],
 };

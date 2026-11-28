@@ -127,6 +127,53 @@ describe("volumeDiscount.apply with a time window", () => {
   });
 });
 
+describe("volumeDiscount.apply with a day-of-week gate", () => {
+  // The base segment() slots start 09:00 Manila on 2026-10-05, a Monday (getDay() === 1).
+  const mondayOnly = { minCourts: 2, centsOffPerHour: 5000, days: [1] };
+
+  function segOn(courtId: string, startUtcIso: string): PromoSegment {
+    return { courtId, startsAtIso: startUtcIso, durationMinutes: 120, baseTotalCents: 100000 };
+  }
+  const mon = (court: string) => segOn(court, "2026-10-05T01:00:00.000Z"); // Mon 09:00 Manila
+  const tue = (court: string) => segOn(court, "2026-10-06T01:00:00.000Z"); // Tue 09:00 Manila
+
+  it("applies when the booking day is one of the picked days", () => {
+    const lines = volumeDiscount.apply(ctx([mon("a"), mon("b")]), mondayOnly, promo());
+    expect(lines.map((l) => l.cents)).toEqual([10000, 10000]);
+  });
+
+  it("does not apply when the booking day isn't picked", () => {
+    const lines = volumeDiscount.apply(ctx([tue("a"), tue("b")]), mondayOnly, promo());
+    expect(lines).toEqual([]);
+  });
+
+  it("counts only slots on a picked day toward the threshold", () => {
+    // 2 Monday courts qualify; a Tuesday court is ignored — both for counting and for the discount.
+    const lines = volumeDiscount.apply(ctx([mon("a"), mon("b"), tue("c")]), mondayOnly, promo());
+    expect(lines.map((l) => l.segmentIndex)).toEqual([0, 1]);
+  });
+
+  it("falls below the threshold when too few slots land on a picked day", () => {
+    const lines = volumeDiscount.apply(ctx([mon("a"), tue("b")]), mondayOnly, promo());
+    expect(lines).toEqual([]); // only 1 Monday court, min is 2
+  });
+
+  it("treats an empty days list as every day (unchanged behaviour)", () => {
+    const parsed = volumeDiscount.configSchema.parse({ minCourts: 2, centsOffPerHour: 5000 });
+    const lines = volumeDiscount.apply(ctx([tue("a"), tue("b")]), parsed, promo());
+    expect(lines.map((l) => l.cents)).toEqual([10000, 10000]);
+  });
+
+  it("combines the day gate with a time window", () => {
+    const cfg = { minCourts: 2, centsOffPerHour: 5000, windowStart: "18:00", windowEnd: "21:00", days: [1] };
+    const monEve = (court: string) => segOn(court, "2026-10-05T10:00:00.000Z"); // Mon 18:00 Manila
+    const tueEve = (court: string) => segOn(court, "2026-10-06T10:00:00.000Z"); // Tue 18:00 Manila
+    // Two Monday-evening courts qualify; the Tuesday-evening court is filtered out by the day gate.
+    const lines = volumeDiscount.apply(ctx([monEve("a"), monEve("b"), tueEve("c")]), cfg, promo());
+    expect(lines.map((l) => l.segmentIndex)).toEqual([0, 1]);
+  });
+});
+
 describe("freeHours.apply", () => {
   // Default test segment starts 01:00Z = 09:00 Asia/Manila (UTC+8), so a 4h booking runs 09:00–13:00.
   const cfg = { windowStart: "08:00", windowEnd: "16:00", minHours: 4, freeHours: 1 };
