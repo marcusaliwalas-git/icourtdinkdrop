@@ -145,6 +145,7 @@ function ConfigField({ field, config }: { field: PromoFormField; config?: Record
           </label>
         ))}
       </div>
+      {field.help && <p className="text-xs text-muted-foreground">{field.help}</p>}
     </div>
   );
 }
