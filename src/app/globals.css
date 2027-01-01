@@ -437,6 +437,38 @@
   --sidebar-ring: #2bff78;
 }
 
+/* Cognac Leather — drawn from the C1 / COURT-01 logo: a rich cognac-leather ground with champagne
+   metallic gold as the primary (buttons, focus) and warm cream ink, framed by thin gold hairline
+   borders that echo the logo's fine gold linework. A dark theme, so the layout keeps the `.dark`
+   class. */
+.dark[data-theme="cognac"] {
+  --background: #5e2e1a;
+  --foreground: #f5ead9;
+  --card: #6c3922;
+  --card-foreground: #f5ead9;
+  --popover: #6c3922;
+  --popover-foreground: #f5ead9;
+  --primary: #d9b36a;
+  --primary-foreground: #3a2410;
+  --secondary: #7a4428;
+  --secondary-foreground: #f5ead9;
+  --muted: #683520;
+  --muted-foreground: #e3c6a7;
+  --accent: #7a4428;
+  --accent-foreground: #f5ead9;
+  --border: rgb(217 179 106 / 24%);
+  --input: rgb(217 179 106 / 30%);
+  --ring: #e7c988;
+  --sidebar: #6c3922;
+  --sidebar-foreground: #f5ead9;
+  --sidebar-primary: #d9b36a;
+  --sidebar-primary-foreground: #3a2410;
+  --sidebar-accent: #7a4428;
+  --sidebar-accent-foreground: #f5ead9;
+  --sidebar-border: rgb(217 179 106 / 24%);
+  --sidebar-ring: #e7c988;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
