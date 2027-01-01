@@ -15,6 +15,7 @@ export const VENUE_THEMES = [
   { key: "teal", label: "Clean Teal", swatch: "#0d9488" },
   { key: "bgg", label: "Blue Green Gray", swatch: "#3b82f6" },
   { key: "azure", label: "Vivid Azure", swatch: "#0a4c86" },
+  { key: "cognac", label: "Cognac Leather", swatch: "#c8a45c" },
 ] as const;
 
 export type VenueThemeKey = (typeof VENUE_THEMES)[number]["key"];
