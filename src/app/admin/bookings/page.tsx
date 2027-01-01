@@ -27,6 +27,10 @@ const PAYMENT_FILTERS = [
 
 type PaymentFilter = (typeof PAYMENT_FILTERS)[number]["value"];
 
+// Rows per page in the admin bookings table. Server-side paginated via `.range()` so the page stays
+// fast no matter how many bookings a venue has (it previously loaded up to 500 at once).
+const PAGE_SIZE = 50;
+
 function statusesFor(filter: StatusFilter): string[] | null {
   switch (filter) {
     case "pending":
@@ -40,10 +44,26 @@ function statusesFor(filter: StatusFilter): string[] | null {
   }
 }
 
+/** The page numbers to show in the pager: always the first, last, and current page with its immediate
+ * neighbours, and an "ellipsis" marker wherever a run of pages is hidden. e.g. page 5 of 20 →
+ * [1, "ellipsis", 4, 5, 6, "ellipsis", 20]. */
+function pageItems(current: number, total: number): (number | "ellipsis")[] {
+  const wanted = new Set<number>([1, total, current, current - 1, current + 1]);
+  const shown = [...wanted].filter((p) => p >= 1 && p <= total).sort((a, b) => a - b);
+  const items: (number | "ellipsis")[] = [];
+  let prev = 0;
+  for (const p of shown) {
+    if (p - prev > 1) items.push("ellipsis");
+    items.push(p);
+    prev = p;
+  }
+  return items;
+}
+
 export default async function AdminBookingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; court?: string; q?: string; from?: string; to?: string; payment?: string }>;
+  searchParams: Promise<{ status?: string; court?: string; q?: string; from?: string; to?: string; payment?: string; page?: string }>;
 }) {
   const params = await searchParams;
   const status = (STATUS_FILTERS.some((s) => s.value === params.status) ? params.status : "active") as StatusFilter;
@@ -51,6 +71,7 @@ export default async function AdminBookingsPage({
   const courtId = params.court ?? "all";
   const q = params.q?.trim() ?? "";
   const { from, to } = params;
+  const requestedPage = Math.max(1, Math.floor(Number(params.page)) || 1);
 
   const supabase = await createClient();
 
@@ -70,11 +91,11 @@ export default async function AdminBookingsPage({
   let query = supabase
     .from("bookings")
     .select(
-      "id, status, party_size, total_cents, payment_status, payment_method, source, guest_name, guest_phone, time_range, reference_code, booking_group_id, created_at, courts!inner(name, venue_id), profiles(full_name, phone, email)"
+      "id, status, party_size, total_cents, payment_status, payment_method, source, guest_name, guest_phone, time_range, reference_code, booking_group_id, created_at, courts!inner(name, venue_id), profiles(full_name, phone, email)",
+      { count: "exact" } // total matching rows, for pagination — the returned rows are just this page
     )
     .eq("courts.venue_id", venue.id) // scope to this venue — RLS alone pools all of a multi-venue admin's venues
-    .order("time_range", { ascending: true })
-    .limit(500);
+    .order("time_range", { ascending: true });
 
   const statuses = statusesFor(status);
   if (statuses) query = query.in("status", statuses);
@@ -108,7 +129,17 @@ export default async function AdminBookingsPage({
     query = query.or(orParts.join(","));
   }
 
-  const { data: bookings } = await query;
+  const offset = (requestedPage - 1) * PAGE_SIZE;
+  query = query.range(offset, offset + PAGE_SIZE - 1);
+
+  const { data: bookings, count } = await query;
+
+  const total = count ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const page = Math.min(requestedPage, totalPages);
+  const shownCount = bookings?.length ?? 0;
+  const shownFrom = shownCount === 0 ? 0 : offset + 1;
+  const shownTo = offset + shownCount;
 
   function withParams(overrides: Record<string, string | undefined>): string {
     const next = new URLSearchParams();
@@ -221,11 +252,60 @@ export default async function AdminBookingsPage({
       </form>
 
       <p className="text-sm text-muted-foreground">
-        {(bookings ?? []).length} booking{(bookings ?? []).length === 1 ? "" : "s"}
+        {total === 0
+          ? "No bookings"
+          : shownCount === 0
+            ? `${total} booking${total === 1 ? "" : "s"}`
+            : `Showing ${shownFrom}–${shownTo} of ${total} booking${total === 1 ? "" : "s"}`}
         {statuses ? ` · ${statuses.join(" + ")}` : " · all statuses"}
       </p>
 
       <BookingsTable bookings={(bookings ?? []) as never} timezone={venue.timezone} />
+
+      {totalPages > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-muted-foreground">
+            Page {page} of {totalPages}
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {page > 1 ? (
+              <Button asChild size="sm" variant="outline">
+                <Link href={withParams({ page: page - 1 === 1 ? undefined : String(page - 1) })}>← Previous</Link>
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" disabled>
+                ← Previous
+              </Button>
+            )}
+            {pageItems(page, totalPages).map((item, i) =>
+              item === "ellipsis" ? (
+                <span key={`gap-${i}`} className="px-1 text-sm text-muted-foreground" aria-hidden>
+                  …
+                </span>
+              ) : item === page ? (
+                <Button key={item} size="sm" variant="default" className="pointer-events-none min-w-9" aria-current="page">
+                  {item}
+                </Button>
+              ) : (
+                <Button key={item} asChild size="sm" variant="outline" className="min-w-9">
+                  <Link href={withParams({ page: item === 1 ? undefined : String(item) })} aria-label={`Go to page ${item}`}>
+                    {item}
+                  </Link>
+                </Button>
+              )
+            )}
+            {page < totalPages ? (
+              <Button asChild size="sm" variant="outline">
+                <Link href={withParams({ page: String(page + 1) })}>Next →</Link>
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" disabled>
+                Next →
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Quick links to re-run common views without retyping filters. */}
       <div className="flex gap-3 text-xs text-muted-foreground">
